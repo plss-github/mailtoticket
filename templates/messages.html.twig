@@ -1,3 +1,18 @@
+<style>
+   .mtt-tabs .nav-link { display: inline-flex; align-items: center; gap: .4rem; }
+   .mtt-tabs .badge { font-weight: 600; }
+   .mtt-list td { vertical-align: middle; }
+   .mtt-avatar { width: 2.25rem; height: 2.25rem; flex: none; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+      font-weight: 600; font-size: .8rem; color: hsl(var(--h) 55% 28%); background: hsl(var(--h) 70% 88%); }
+   [data-bs-theme="dark"] .mtt-avatar, .theme-dark .mtt-avatar { color: hsl(var(--h) 70% 85%); background: hsl(var(--h) 35% 28%); }
+   .mtt-unread-dot { width: .5rem; height: .5rem; border-radius: 50%; background: var(--tblr-primary, #206bc4); display: inline-block; flex: none; }
+   .mtt-preview { color: var(--tblr-secondary, #6c7a91); font-size: .82rem; font-weight: 400; max-width: 46rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 1.2em; }
+   .mtt-subject { max-width: 46rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+   .mtt-ico { display: inline-flex; align-items: center; justify-content: center; width: 1.6rem; height: 1.6rem; border-radius: 50%; font-size: .95rem; }
+   .mtt-empty { padding: 3rem 1rem; text-align: center; color: var(--tblr-secondary, #6c7a91); }
+   .mtt-empty i { font-size: 3.5rem; opacity: .5; display: block; margin-bottom: .75rem; }
+   @media (max-width: 767.98px) { .mtt-list .mtt-col-date, .mtt-preview { display: none; } .mtt-subject { max-width: 70vw; } }
+</style>
 {% if mailboxes is empty %}
    <div class="alert alert-info">
       {{ __('Nenhuma caixa de e-mail ativa cadastrada.', 'mailtoticket') }}
@@ -16,16 +31,8 @@
          </div>
       </div>
       <div class="row g-2 align-items-end">
-         <div class="col-md-2">
-            <label class="form-label mb-1">{{ __('Mostrar', 'mailtoticket') }}</label>
-            <select name="status" class="form-select">
-               <option value="pending" {{ status == 'pending' ? 'selected' }}>{{ __('Pendentes (sem chamado)', 'mailtoticket') }}</option>
-               <option value="linked" {{ status == 'linked' ? 'selected' }}>{{ __('Com chamado', 'mailtoticket') }}</option>
-               <option value="discarded" {{ status == 'discarded' ? 'selected' }}>{{ __('Descartados', 'mailtoticket') }}</option>
-               <option value="all" {{ status == 'all' ? 'selected' }}>{{ __('Todos', 'mailtoticket') }}</option>
-            </select>
-         </div>
-         <div class="col-md-3">
+         <input type="hidden" name="status" value="{{ status }}">
+         <div class="col-md-4">
             <label class="form-label mb-1">{{ __('Buscar (assunto ou remetente)', 'mailtoticket') }}</label>
             <input type="text" name="q" class="form-control" value="{{ filters.q }}" maxlength="100">
          </div>
@@ -57,30 +64,58 @@
          <div class="small mt-1">{{ __('Confira os dados da caixa e use "Testar conexão" no cadastro. Caixas com falha aparecem com ⚠ na lista.', 'mailtoticket') }}</div>
       </div>
    {% else %}
+      {% if sync_error %}
+         <div class="alert alert-warning py-2"><i class="ti ti-plug-off me-1"></i>{{ __('Não foi possível atualizar com o servidor agora; mostrando o que já estava salvo.', 'mailtoticket') }} <span class="text-muted">({{ sync_error }})</span></div>
+      {% endif %}
+      {% if indexing %}
+         <div class="alert alert-info py-2"><i class="ti ti-refresh me-1"></i>{{ __('Carregando a caixa:', 'mailtoticket') }} {{ indexing.indexed }} {{ __('de', 'mailtoticket') }} {{ indexing.total }} {{ __('e-mails. Os mais recentes já aparecem; o restante é carregado automaticamente.', 'mailtoticket') }}</div>
+      {% endif %}
+      <ul class="nav nav-tabs mtt-tabs mb-3">
+         {% set tabdefs = [
+            {'k': 'pending',   'l': __('Pendentes', 'mailtoticket'),   'i': 'ti-inbox'},
+            {'k': 'linked',    'l': __('Com chamado', 'mailtoticket'), 'i': 'ti-ticket'},
+            {'k': 'discarded', 'l': __('Descartados', 'mailtoticket'), 'i': 'ti-trash'},
+            {'k': 'all',       'l': __('Todos', 'mailtoticket'),       'i': 'ti-mail'}
+         ] %}
+         {% for t in tabdefs %}
+            <li class="nav-item">
+               <a class="nav-link {{ status == t.k ? 'active' : '' }}" href="{{ tab_urls[t.k] }}">
+                  <i class="ti {{ t.i }}"></i>{{ t.l }}
+                  {% if counts is not null and counts[t.k] is not null %}<span class="badge {{ status == t.k ? 'bg-primary text-primary-fg' : 'bg-secondary-lt text-secondary' }}"{% if t.k == 'pending' %} title="{{ __('Total da caixa menos os já tratados', 'mailtoticket') }}"{% endif %}>{{ counts[t.k] }}</span>{% endif %}
+               </a>
+            </li>
+         {% endfor %}
+      </ul>
+      {% set can_select = can_discard or can_purge %}
+      {% set purge_confirm = __('Excluir DEFINITIVAMENTE do servidor de e-mail? Esta ação não pode ser desfeita.', 'mailtoticket') %}
       <form method="post" action="{{ base }}/discard.php">
          <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}">
          <input type="hidden" name="mailbox" value="{{ current }}">
          <input type="hidden" name="return" value="{{ return_url }}">
          <input type="hidden" name="one" value="">
          <div class="card">
-            {% if can_discard and items is not empty %}
+            {% if can_select and items is not empty %}
                <div class="card-header py-2 d-flex gap-2 align-items-center">
-                  {% if status == 'discarded' %}
+                  {% if can_discard and status == 'discarded' %}
                      <button type="submit" name="action" value="restore" onclick="this.form.one.value = ''" class="btn btn-sm btn-outline-primary"><i class="ti ti-arrow-back-up me-1"></i>{{ __('Restaurar selecionados', 'mailtoticket') }}</button>
-                  {% else %}
+                  {% elseif can_discard %}
                      <button type="submit" name="action" value="discard" onclick="this.form.one.value = ''" class="btn btn-sm btn-outline-danger"><i class="ti ti-trash me-1"></i>{{ __('Descartar selecionados', 'mailtoticket') }}</button>
+                  {% endif %}
+                  {% if can_purge and status == 'discarded' %}
+                     <button type="submit" formaction="{{ base }}/purge.php" name="action" value="purge" formnovalidate class="btn btn-sm btn-danger"
+                             onclick="this.form.one.value = ''; return confirm('{{ purge_confirm|e('js') }}');"><i class="ti ti-flame me-1"></i>{{ __('Excluir definitivamente', 'mailtoticket') }}</button>
                   {% endif %}
                   <span class="text-muted small">{{ __('Marque os e-mails na primeira coluna.', 'mailtoticket') }}</span>
                </div>
             {% endif %}
             <div class="table-responsive">
-               <table class="table table-hover card-table">
+               <table class="table table-hover card-table mtt-list" id="mtt_list">
                   <thead>
                      <tr>
-                        {% if can_discard %}<th style="width:32px"><input type="checkbox" class="form-check-input" onclick="document.querySelectorAll('.mtt-sel').forEach(c => c.checked = this.checked)"></th>{% endif %}
+                        {% if can_select %}<th style="width:32px"><input type="checkbox" class="form-check-input" onclick="document.querySelectorAll('.mtt-sel').forEach(c => c.checked = this.checked)"></th>{% endif %}
                         <th>{{ __('De', 'mailtoticket') }}</th>
                         <th>{{ __('Assunto', 'mailtoticket') }}</th>
-                        <th>{{ __('Data', 'mailtoticket') }}</th>
+                        <th class="mtt-col-date">{{ __('Data', 'mailtoticket') }}</th>
                         <th>{{ __('Situação', 'mailtoticket') }}</th>
                         <th></th>
                      </tr>
@@ -88,11 +123,24 @@
                   <tbody>
                      {% for m in items %}
                         {% set view = base ~ '/message.php?mailbox=' ~ current ~ '&uid=' ~ (m.uid|url_encode) %}
-                        <tr class="{{ m.unseen ? 'fw-bold' : '' }} {{ m.discarded ? 'text-muted' : '' }}">
-                           {% if can_discard %}<td>{% if not m.tickets_id %}<input type="checkbox" class="form-check-input mtt-sel" name="keys[]" value="{{ m.key }}">{% endif %}</td>{% endif %}
-                           <td>{{ m.from }}</td>
-                           <td><a href="{{ view }}">{{ m.subject ?: __('(sem assunto)', 'mailtoticket') }}</a></td>
-                           <td>{{ m.date ? m.date|date('d/m/Y H:i') : '' }}</td>
+                        {% set is_new = m.unseen and not m.tickets_id and not m.discarded %}
+                        <tr class="mtt-row {{ is_new ? 'fw-bold' : '' }} {{ m.discarded ? 'text-muted' : '' }}" data-uid="{{ m.uid }}" data-view="{{ view }}">
+                           {% if can_select %}<td>{% if not m.tickets_id %}<input type="checkbox" class="form-check-input mtt-sel" name="keys[]" value="{{ m.key }}">{% endif %}</td>{% endif %}
+                           <td>
+                              <div class="d-flex align-items-center gap-2">
+                                 <span class="mtt-unread-dot" style="{{ is_new ? '' : 'visibility:hidden' }}" title="{{ __('Não lido', 'mailtoticket') }}"></span>
+                                 <span class="mtt-avatar" style="--h: {{ m.sender.hue }}" aria-hidden="true">{{ m.sender.initials }}</span>
+                                 <div class="min-w-0">
+                                    <div class="text-truncate" style="max-width:14rem" title="{{ m.from }}">{{ m.sender.name }}</div>
+                                    {% if m.sender.name != m.sender.email and m.sender.email %}<div class="text-muted fw-normal text-truncate" style="max-width:14rem;font-size:.75rem">{{ m.sender.email }}</div>{% endif %}
+                                 </div>
+                              </div>
+                           </td>
+                           <td>
+                              <a class="mtt-subject d-block" href="{{ view }}">{{ m.subject ?: __('(sem assunto)', 'mailtoticket') }}</a>
+                              <div class="mtt-preview" data-preview="{{ m.uid }}" data-done="{{ m.preview is not null ? '1' : '' }}"{% if m.preview %} title="{{ m.preview }}"{% endif %}>{{ m.preview }}</div>
+                           </td>
+                           <td class="mtt-col-date text-nowrap">{{ m.date ? m.date|date('d/m/Y') : '' }}{% if m.date %}<div class="text-muted fw-normal" style="font-size:.75rem">{{ m.date|date('H:i') }}</div>{% endif %}</td>
                            <td>
                               {% if m.tickets_id %}
                                  <a class="badge {{ m.followup ? 'bg-azure-lt text-azure' : 'bg-green-lt text-green' }}" href="{{ ticket_url }}?id={{ m.tickets_id }}">
@@ -103,13 +151,19 @@
                                  <span class="badge bg-blue-lt text-blue"><i class="ti ti-inbox me-1"></i>{{ __('Pendente', 'mailtoticket') }}</span>
                                  {% if m.hint %}
                                     <a class="badge {{ m.hint.closed ? 'bg-secondary-lt text-secondary' : 'bg-yellow-lt text-yellow' }}" href="{{ ticket_url }}?id={{ m.hint.id }}"
-                                       title="{{ __('O assunto cita este chamado', 'mailtoticket') }}"><i class="ti ti-link me-1"></i>{{ __('Cita', 'mailtoticket') }} #{{ m.hint.id }}{{ m.hint.closed ? ' (' ~ __('fechado', 'mailtoticket') ~ ')' : '' }}</a>
+                                       title="{{ __('O assunto cita o chamado', 'mailtoticket') }} #{{ m.hint.id }}{{ m.hint.closed ? ' (' ~ __('fechado', 'mailtoticket') ~ ')' : '' }}"><i class="ti ti-link me-1"></i>#{{ m.hint.id }}</a>
                                  {% endif %}
+                              {% endif %}
+                              {% if m.replied %}
+                                 <span class="mtt-ico bg-green-lt text-green" title="{{ __('Respondido', 'mailtoticket') }}{{ m.replied > 1 ? ' ×' ~ m.replied : '' }}"><i class="ti ti-arrow-back-up"></i></span>
+                              {% endif %}
+                              {% if m.forwarded %}
+                                 <span class="mtt-ico bg-purple-lt text-purple" title="{{ __('Encaminhado', 'mailtoticket') }}{{ m.forwarded > 1 ? ' ×' ~ m.forwarded : '' }}"><i class="ti ti-arrow-forward-up"></i></span>
                               {% endif %}
                            </td>
                            <td class="text-end text-nowrap">
-                              <a class="btn btn-sm btn-primary" href="{{ view }}">
-                                 <i class="ti ti-eye me-1"></i>{{ m.tickets_id or m.discarded ? __('Ver', 'mailtoticket') : __('Ver / abrir chamado', 'mailtoticket') }}
+                              <a class="btn btn-sm btn-primary" href="{{ view }}" title="{{ m.tickets_id or m.discarded ? __('Ver', 'mailtoticket') : __('Ver / abrir chamado', 'mailtoticket') }}">
+                                 <i class="ti ti-eye me-1"></i>{{ m.tickets_id or m.discarded ? __('Ver', 'mailtoticket') : __('Abrir', 'mailtoticket') }}
                               </a>
                               {% if can_discard and not m.tickets_id %}
                                  {% if m.discarded %}
@@ -118,14 +172,20 @@
                                     <button type="submit" name="action" value="discard" class="btn btn-sm btn-outline-danger" onclick="this.form.one.value = '{{ m.key }}'" title="{{ __('Descartar', 'mailtoticket') }}"><i class="ti ti-trash"></i></button>
                                  {% endif %}
                               {% endif %}
+                              {% if can_purge and m.discarded %}
+                                 <button type="submit" formaction="{{ base }}/purge.php" name="action" value="purge" formnovalidate class="btn btn-sm btn-outline-danger"
+                                         onclick="this.form.one.value = '{{ m.key }}'; return confirm('{{ purge_confirm|e('js') }}');"
+                                         title="{{ __('Excluir definitivamente (apaga do servidor)', 'mailtoticket') }}"><i class="ti ti-flame"></i></button>
+                              {% endif %}
                            </td>
                         </tr>
                      {% else %}
-                        <tr><td colspan="6" class="text-center text-muted py-4">
-                           {% if next_url %}{{ __('Nenhum e-mail nesta faixa (varridos os 500 mais recentes a partir daqui). Clique em "Mais antigos" para continuar procurando.', 'mailtoticket') }}
-                           {% elseif status == 'pending' and not filtered %}<i class="ti ti-circle-check text-success me-1"></i>{{ __('Nenhum e-mail pendente.', 'mailtoticket') }} <a href="{{ all_url }}">{{ __('Ver todos', 'mailtoticket') }}</a>
-                           {% else %}{{ __('Nenhum e-mail encontrado com esses filtros.', 'mailtoticket') }}{% endif %}
-                        </td></tr>
+                        <tr><td colspan="6" class="p-0"><div class="mtt-empty">
+                           {% if next_url %}<i class="ti ti-search"></i>{{ __('Nenhum e-mail nesta faixa (varridos os 500 mais recentes a partir daqui). Clique em "Mais antigos" para continuar procurando.', 'mailtoticket') }}
+                           {% elseif status == 'pending' and not filtered %}<i class="ti ti-circle-check text-success"></i><div class="fw-bold">{{ __('Caixa em dia!', 'mailtoticket') }}</div>{{ __('Nenhum e-mail pendente.', 'mailtoticket') }} <a href="{{ all_url }}">{{ __('Ver todos', 'mailtoticket') }}</a>
+                           {% elseif filtered %}<i class="ti ti-filter-off"></i>{{ __('Nenhum e-mail encontrado com esses filtros.', 'mailtoticket') }}
+                           {% else %}<i class="ti ti-mailbox"></i>{{ __('Nada por aqui.', 'mailtoticket') }}{% endif %}
+                        </div></td></tr>
                      {% endfor %}
                   </tbody>
                </table>
@@ -144,4 +204,27 @@
          </div>
       </form>
    {% endif %}
+{% endif %}
+{% if items %}
+<script>
+(function () {
+   var rows = Array.prototype.slice.call(document.querySelectorAll('#mtt_list tr.mtt-row'));
+   if (!rows.length) return;
+
+   // Prévia do corpo: uma única requisição para a página inteira, sem travar a lista
+   try {
+      var todo = rows.filter(function (r) { return !r.querySelector('.mtt-preview').getAttribute('data-done'); });
+      if (!todo.length) return;
+      var q = todo.map(function (r) { return 'uid[]=' + encodeURIComponent(r.getAttribute('data-uid')); }).join('&');
+      fetch('{{ base }}/preview.php?mailbox={{ current }}&' + q, {credentials: 'same-origin', headers: {'Accept': 'application/json'}})
+         .then(function (r) { return r.ok ? r.json() : {}; })
+         .then(function (map) {
+            rows.forEach(function (r) {
+               var el = r.querySelector('.mtt-preview'), t = map[r.getAttribute('data-uid')];
+               if (el && t) { el.textContent = t; el.title = t; }
+            });
+         }).catch(function () {});
+   } catch (e) {}
+})();
+</script>
 {% endif %}

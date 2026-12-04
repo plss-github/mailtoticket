@@ -48,6 +48,7 @@ class ProfileTab extends Profile
                     CREATE => __('Abrir chamado a partir do e-mail', 'mailtoticket'),
                     DELETE => __('Descartar / restaurar e-mails', 'mailtoticket'),
                     UPDATE => __('Gerenciar caixas e configuração', 'mailtoticket'),
+                    PURGE  => __('Excluir definitivamente (apaga do servidor de e-mail)', 'mailtoticket'),
                 ],
             ],
         ];

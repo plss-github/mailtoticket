@@ -48,6 +48,7 @@ if (isset($_POST['create_ticket']) || isset($_POST['add_followup'])) {
                 'itilcategories_id' => $category,
                 'title'             => (string) ($_POST['title'] ?? ''),
                 'use_requester'     => !empty($_POST['use_requester']),
+                'requester_id'      => (int) ($_POST['requester_users_id'] ?? 0),
             ]);
         }
     } catch (Throwable $e) {

@@ -12,30 +12,236 @@
    .mtt-mail .mail-body table { max-width: 100%; }
    .mtt-mail .mail-body pre { white-space: pre-wrap; }
    .mtt-mail dd { overflow-wrap: anywhere; }
+   .mtt-mail a.mtt-att { text-decoration: none; cursor: pointer; font-weight: 500; padding: .4rem .6rem; }
+   .mtt-mail a.mtt-att:hover { background: var(--tblr-primary-lt, #e9f0fa); color: var(--tblr-primary, #206bc4) !important; }
+   /* visualizador de anexos */
+   .mtt-ov { position: fixed; inset: 0; z-index: 2000; display: none; flex-direction: column; background: rgba(15, 20, 28, .92); }
+   .mtt-ov.mtt-ov-open { display: flex; }
+   .mtt-ov-bar { display: flex; align-items: center; gap: .5rem; padding: .6rem 1rem; color: #fff; }
+   .mtt-ov-title { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+   .mtt-ov-count { opacity: .7; font-size: .85rem; margin-right: .5rem; }
+   .mtt-ov-btn { display: inline-flex; align-items: center; justify-content: center; width: 2.4rem; height: 2.4rem; border: 0; border-radius: 50%; background: transparent; color: #fff; font-size: 1.3rem; cursor: pointer; text-decoration: none; }
+   .mtt-ov-btn:hover { background: rgba(255, 255, 255, .15); color: #fff; }
+   .mtt-ov-btn:disabled { opacity: .3; cursor: default; background: transparent; }
+   .mtt-ov-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 0 1rem 1rem; }
+   .mtt-ov-stage img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: .25rem; background: #fff; }
+   .mtt-ov-stage iframe { width: min(100%, 1100px); height: 100%; border: 0; border-radius: .25rem; background: #fff; }
+   .mtt-ov-stage iframe.mtt-ov-text { width: min(100%, 900px); }
+   .mtt-ov-none { text-align: center; color: #fff; display: flex; flex-direction: column; align-items: center; gap: 1rem; }
+   .mtt-ov-none i { font-size: 4rem; opacity: .7; }
    .mtt-mail .mtt-badges { display: flex; flex-wrap: wrap; gap: .25rem; }
+   /* barra de ações fixa */
+   .mtt-bar { position: sticky; top: 0; z-index: 5; background: var(--tblr-bg-surface, #fff); border-bottom: 1px solid var(--tblr-border-color, #e6e7e9); border-radius: .25rem .25rem 0 0; }
+   .mtt-bar .btn { white-space: nowrap; }
+   .mtt-avatar { width: 3rem; height: 3rem; flex: none; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+      font-weight: 600; font-size: 1rem; color: hsl(var(--h) 55% 28%); background: hsl(var(--h) 70% 88%); }
+   [data-bs-theme="dark"] .mtt-avatar, .theme-dark .mtt-avatar { color: hsl(var(--h) 70% 85%); background: hsl(var(--h) 35% 28%); }
+   .mtt-details-toggle { cursor: pointer; font-size: .8rem; color: var(--tblr-secondary, #6c7a91); user-select: none; }
+   .mtt-details-toggle .ti { transition: transform .15s; }
+   .mtt-details-toggle[aria-expanded="true"] .ti { transform: rotate(90deg); }
+   /* anexos em cartões com miniatura */
+   .mtt-atts { display: flex; flex-wrap: wrap; gap: .6rem; }
+   .mtt-mail a.mtt-att-card { display: flex; align-items: center; gap: .6rem; padding: .35rem .7rem .35rem .35rem; max-width: 17rem; border: 1px solid var(--tblr-border-color, #e6e7e9); border-radius: .5rem; background: var(--tblr-bg-surface, #fff); color: inherit !important; font-weight: 500; text-decoration: none; }
+   .mtt-mail a.mtt-att-card:hover { border-color: var(--tblr-primary, #206bc4); background: var(--tblr-primary-lt, #e9f0fa); }
+   .mtt-att-thumb { width: 3rem; height: 3rem; flex: none; border-radius: .35rem; overflow: hidden; display: inline-flex; align-items: center; justify-content: center; background: var(--tblr-bg-surface-secondary, #f1f3f6); font-size: 1.5rem; color: var(--tblr-secondary, #6c7a91); }
+   .mtt-att-thumb img { width: 100%; height: 100%; object-fit: cover; }
+   .mtt-att-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 12rem; }
+   /* linha do tempo */
+   .mtt-timeline { list-style: none; margin: 0; padding: 0 0 0 .4rem; border-left: 2px solid var(--tblr-border-color, #e6e7e9); }
+   .mtt-timeline li { position: relative; padding: 0 0 .75rem 1.1rem; }
+   .mtt-timeline li:last-child { padding-bottom: 0; }
+   .mtt-timeline li::before { content: ''; position: absolute; left: -.62rem; top: .3rem; width: .7rem; height: .7rem; border-radius: 50%; background: var(--c, var(--tblr-secondary, #6c7a91)); border: 2px solid var(--tblr-bg-surface, #fff); }
+   /* editor de texto da resposta */
+   .mtt-rte-bar { display: flex; flex-wrap: wrap; gap: .25rem; margin-bottom: .35rem; }
+   .mtt-rte { min-height: 9rem; max-height: 22rem; overflow-y: auto; }
+   .mtt-rte:empty::before { content: attr(data-placeholder); color: var(--tblr-secondary, #6c7a91); }
+   @media (max-width: 767.98px) { .mtt-bar .mtt-btn-label { display: none; } .mtt-mail a.mtt-att-card { max-width: 100%; } }
 </style>
 <div class="card mtt-mail">
-   <div class="card-header d-flex justify-content-between align-items-center gap-3">
-      <h3 class="card-title mb-0 text-break">{{ subject ?: __('(sem assunto)', 'mailtoticket') }}</h3>
-      <a class="btn btn-outline-secondary" href="{{ back }}"><i class="ti ti-arrow-left me-1"></i>{{ __('Voltar', 'mailtoticket') }}</a>
+   <div class="mtt-bar card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <a class="btn btn-outline-secondary" href="{{ back }}" title="{{ __('Voltar', 'mailtoticket') }}"><i class="ti ti-arrow-left me-1"></i><span class="mtt-btn-label">{{ __('Voltar', 'mailtoticket') }}</span></a>
+      <div class="d-flex flex-wrap gap-2">
+         {% if can_forward %}
+            <button type="button" id="mtt_rp_open" class="btn btn-primary" title="{{ __('Responder', 'mailtoticket') }}"><i class="ti ti-arrow-back-up me-1"></i><span class="mtt-btn-label">{{ __('Responder', 'mailtoticket') }}</span></button>
+            <button type="button" id="mtt_fw_open" class="btn btn-outline-primary" title="{{ __('Encaminhar', 'mailtoticket') }}"><i class="ti ti-arrow-forward-up me-1"></i><span class="mtt-btn-label">{{ __('Encaminhar', 'mailtoticket') }}</span></button>
+         {% endif %}
+         {% if can_discard and not tickets_id and not discarded and can_create %}
+            <button type="submit" form="mtt_discard_form" name="action" value="discard" class="btn btn-outline-danger" title="{{ __('Descartar este e-mail (não abrir chamado)', 'mailtoticket') }}"><i class="ti ti-trash me-1"></i><span class="mtt-btn-label">{{ __('Descartar', 'mailtoticket') }}</span></button>
+         {% endif %}
+      </div>
    </div>
    <div class="card-body">
-      <dl class="row mb-3">
-         <dt class="col-sm-2">{{ __('Caixa', 'mailtoticket') }}</dt><dd class="col-sm-10">{{ mailbox_name }}</dd>
-         <dt class="col-sm-2">{{ __('De', 'mailtoticket') }}</dt><dd class="col-sm-10">{{ from }}</dd>
-         {% if to %}<dt class="col-sm-2">{{ __('Para', 'mailtoticket') }}</dt><dd class="col-sm-10">{{ to }}</dd>{% endif %}
-         {% if cc %}<dt class="col-sm-2">Cc</dt><dd class="col-sm-10">{{ cc }}</dd>{% endif %}
-         {% if date %}<dt class="col-sm-2">{{ __('Data', 'mailtoticket') }}</dt><dd class="col-sm-10">{{ date|date('d/m/Y H:i') }}</dd>{% endif %}
-         {% if attachments %}
-            <dt class="col-sm-2">{{ __('Anexos', 'mailtoticket') }}</dt>
-            <dd class="col-sm-10 mtt-badges">{% for a in attachments %}<span class="badge bg-secondary me-1"><i class="ti ti-paperclip"></i> {{ a }}</span>{% endfor %}</dd>
-         {% endif %}
-      </dl>
+      <h2 class="h2 text-break mb-3">{{ subject ?: __('(sem assunto)', 'mailtoticket') }}</h2>
+      <div class="d-flex align-items-center gap-3 mb-2">
+         <span class="mtt-avatar" style="--h: {{ sender.hue }}" aria-hidden="true">{{ sender.initials }}</span>
+         <div class="flex-grow-1 min-w-0">
+            <div class="fw-bold text-break">{{ sender.name }}{% if sender_user %} <span class="badge bg-green-lt text-green ms-1"><i class="ti ti-user-check me-1"></i>{{ __('usuário do GLPI', 'mailtoticket') }}</span>{% endif %}</div>
+            {% if sender.email and sender.email != sender.name %}<div class="text-muted small text-break">{{ sender.email }}</div>{% endif %}
+         </div>
+         <div class="text-end text-muted small flex-shrink-0">{% if date %}<div>{{ date|date('d/m/Y') }}</div><div>{{ date|date('H:i') }}</div>{% endif %}</div>
+      </div>
+      <div class="mb-3">
+         <a class="mtt-details-toggle" data-bs-toggle="collapse" href="#mtt_details" role="button" aria-expanded="false" aria-controls="mtt_details"><i class="ti ti-chevron-right me-1"></i>{{ __('Detalhes do e-mail', 'mailtoticket') }}</a>
+         <dl class="row mt-2 mb-0 collapse" id="mtt_details">
+            <dt class="col-sm-2">{{ __('Caixa', 'mailtoticket') }}</dt><dd class="col-sm-10">{{ mailbox_name }}</dd>
+            <dt class="col-sm-2">{{ __('De', 'mailtoticket') }}</dt><dd class="col-sm-10">{{ from }}</dd>
+            {% if to %}<dt class="col-sm-2">{{ __('Para', 'mailtoticket') }}</dt><dd class="col-sm-10">{{ to }}</dd>{% endif %}
+            {% if cc %}<dt class="col-sm-2">Cc</dt><dd class="col-sm-10">{{ cc }}</dd>{% endif %}
+            {% if date %}<dt class="col-sm-2">{{ __('Data', 'mailtoticket') }}</dt><dd class="col-sm-10">{{ date|date('d/m/Y H:i') }}</dd>{% endif %}
+         </dl>
+      </div>
+      {% if attachments %}
+         <div class="mtt-atts mb-3">
+            {% for a in attachments %}
+               <a class="mtt-att mtt-att-card" href="{{ a.url }}&amp;download=1" data-idx="{{ a.idx }}" title="{{ a.kind ? __('Clique para visualizar', 'mailtoticket') : __('Baixar', 'mailtoticket') }}">
+                  <span class="mtt-att-thumb">{% if a.kind == 'image' %}<img loading="lazy" alt="" src="{{ a.url }}">{% else %}<i class="ti {{ {'pdf': 'ti-file-type-pdf', 'text': 'ti-file-text'}[a.kind] ?? 'ti-paperclip' }}"></i>{% endif %}</span>
+                  <span class="min-w-0"><span class="mtt-att-name">{{ a.name }}</span>{% if a.size %}<span class="small text-muted">{{ a.size >= 1048576 ? (a.size / 1048576)|number_format(1, ',', '.') ~ ' MB' : ((a.size / 1024)|round(0, 'ceil')) ~ ' KB' }}</span>{% endif %}</span>
+               </a>
+            {% endfor %}
+         </div>
+      {% endif %}
       <hr>
       <div class="mail-body">{{ body_html|raw }}</div>
    </div>
-   </div>
 </div>
+
+{# ================= Encaminhar para outros endereços ================= #}
+{% if can_forward %}
+   <div class="card mt-3">
+      <div class="card-header"><h3 class="card-title"><i class="ti ti-timeline me-1"></i>{{ __('Histórico deste e-mail', 'mailtoticket') }}</h3></div>
+      <div class="card-body">
+         <ul class="mtt-timeline small">
+            {% if tickets_id %}
+               <li style="--c: var(--tblr-green, #2fb344)"><b>{{ is_followup ? __('Virou acompanhamento', 'mailtoticket') : __('Virou chamado', 'mailtoticket') }}</b> <a href="{{ ticket_url }}?id={{ tickets_id }}">#{{ tickets_id }}</a></li>
+            {% elseif discarded %}
+               <li style="--c: var(--tblr-secondary, #6c7a91)"><b>{{ __('Descartado', 'mailtoticket') }}</b></li>
+            {% else %}
+               <li style="--c: var(--tblr-blue, #206bc4)"><b>{{ __('Pendente', 'mailtoticket') }}</b> <span class="text-muted">— {{ __('ainda sem chamado', 'mailtoticket') }}</span></li>
+            {% endif %}
+            {% for h in forward_history %}
+               <li style="--c: {{ h.kind == 1 ? 'var(--tblr-green, #2fb344)' : 'var(--tblr-purple, #ae3ec9)' }}">
+                  <b>{{ h.kind == 1 ? __('Respondido', 'mailtoticket') : __('Encaminhado', 'mailtoticket') }}</b>
+                  {{ __('para', 'mailtoticket') }} <b>{{ h.to }}</b>{% if h.cc %} (Cc: {{ h.cc }}){% endif %}
+                  {% if h.by %}<span class="text-muted">· {{ h.by }}</span>{% endif %}{% if h.attachments %} <i class="ti ti-paperclip text-muted" title="{{ __('com anexos', 'mailtoticket') }}"></i>{% endif %}
+                  <div class="text-muted">{{ h.date ? h.date|date('d/m/Y H:i') : '' }}</div>
+               </li>
+            {% endfor %}
+            <li style="--c: var(--tblr-secondary, #6c7a91)"><b>{{ __('Recebido', 'mailtoticket') }}</b> <span class="text-muted">{{ date ? '· ' ~ date|date('d/m/Y H:i') : '' }}</span></li>
+         </ul>
+      </div>
+   </div>
+   <form method="post" action="{{ base }}/reply.php" id="mtt_reply" class="card mt-3" style="{{ reply_form.open ? '' : 'display:none' }}">
+      <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="mailbox" value="{{ mailbox_id }}">
+      <input type="hidden" name="uid" value="{{ uid }}">
+      <div class="card-header"><h3 class="card-title"><i class="ti ti-arrow-back-up me-1"></i>{{ __('Responder sem abrir chamado', 'mailtoticket') }}</h3></div>
+      <div class="card-body d-flex flex-column gap-3">
+         <div class="row g-3">
+            <div class="col-lg-6">
+               <label class="form-label" for="mtt_rp_to">{{ __('Para', 'mailtoticket') }} <span class="text-danger">*</span></label>
+               <input type="text" class="form-control" id="mtt_rp_to" name="rp_to" value="{{ reply_form.to }}" required autocomplete="off">
+            </div>
+            <div class="col-lg-6">
+               <label class="form-label" for="mtt_rp_cc">Cc</label>
+               <input type="text" class="form-control" id="mtt_rp_cc" name="rp_cc" value="{{ reply_form.cc }}" autocomplete="off" placeholder="{{ __('opcional', 'mailtoticket') }}">
+            </div>
+         </div>
+         <div>
+            <label class="form-label" for="mtt_rp_subject">{{ __('Assunto', 'mailtoticket') }}</label>
+            <input type="text" class="form-control" id="mtt_rp_subject" name="rp_subject" value="{{ reply_form.subject }}">
+         </div>
+         <div>
+            <label class="form-label" id="mtt_rp_label">{{ __('Mensagem', 'mailtoticket') }} <span class="text-danger">*</span></label>
+            <div class="mtt-rte-bar" role="toolbar" aria-label="{{ __('Formatação', 'mailtoticket') }}">
+               <button type="button" class="btn btn-sm btn-outline-secondary" data-cmd="bold" title="{{ __('Negrito', 'mailtoticket') }}"><i class="ti ti-bold"></i></button>
+               <button type="button" class="btn btn-sm btn-outline-secondary" data-cmd="italic" title="{{ __('Itálico', 'mailtoticket') }}"><i class="ti ti-italic"></i></button>
+               <button type="button" class="btn btn-sm btn-outline-secondary" data-cmd="underline" title="{{ __('Sublinhado', 'mailtoticket') }}"><i class="ti ti-underline"></i></button>
+               <button type="button" class="btn btn-sm btn-outline-secondary" data-cmd="insertUnorderedList" title="{{ __('Lista', 'mailtoticket') }}"><i class="ti ti-list"></i></button>
+               <button type="button" class="btn btn-sm btn-outline-secondary" data-cmd="insertOrderedList" title="{{ __('Lista numerada', 'mailtoticket') }}"><i class="ti ti-list-numbers"></i></button>
+               <button type="button" class="btn btn-sm btn-outline-secondary" data-cmd="createLink" title="{{ __('Link', 'mailtoticket') }}"><i class="ti ti-link"></i></button>
+               <button type="button" class="btn btn-sm btn-outline-secondary" data-cmd="removeFormat" title="{{ __('Limpar formatação', 'mailtoticket') }}"><i class="ti ti-clear-formatting"></i></button>
+            </div>
+            <div id="mtt_rp_note" class="form-control mtt-rte" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="mtt_rp_label"
+                 data-placeholder="{{ __('Escreva a resposta…', 'mailtoticket') }}">{{ reply_form.note_html|raw }}</div>
+            <input type="hidden" name="rp_note_html" id="mtt_rp_note_html">
+            <input type="hidden" name="rp_note" id="mtt_rp_note_text">
+            <div class="form-text">{{ __('Sai com o nome da caixa; a resposta do cliente volta para o endereço da própria caixa.', 'mailtoticket') }}</div>
+         </div>
+         <div class="d-flex flex-wrap gap-4">
+            <label class="form-check form-switch mb-0">
+               <input class="form-check-input" type="checkbox" role="switch" name="rp_quote" value="1" {{ reply_form.quote ? 'checked' : '' }}>
+               <span class="form-check-label">{{ __('Citar o e-mail original', 'mailtoticket') }}</span>
+            </label>
+            {% if can_discard and not tickets_id and not discarded %}
+               <label class="form-check form-switch mb-0">
+                  <input class="form-check-input" type="checkbox" role="switch" name="rp_discard" value="1">
+                  <span class="form-check-label">{{ __('Descartar este e-mail depois de responder (não vira chamado)', 'mailtoticket') }}</span>
+               </label>
+            {% endif %}
+         </div>
+      </div>
+      <div class="card-footer d-flex justify-content-end gap-2">
+         <button type="button" id="mtt_rp_cancel" class="btn btn-outline-secondary">{{ __('Cancelar', 'mailtoticket') }}</button>
+         <button type="submit" class="btn btn-primary"><i class="ti ti-send me-1"></i>{{ __('Enviar resposta', 'mailtoticket') }}</button>
+      </div>
+   </form>
+   <form method="post" action="{{ base }}/forward.php" id="mtt_forward" class="card mt-3" style="{{ forward_form.open ? '' : 'display:none' }}">
+      <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="mailbox" value="{{ mailbox_id }}">
+      <input type="hidden" name="uid" value="{{ uid }}">
+      <div class="card-header"><h3 class="card-title"><i class="ti ti-arrow-forward-up me-1"></i>{{ __('Encaminhar este e-mail', 'mailtoticket') }}</h3></div>
+      <div class="card-body d-flex flex-column gap-3">
+         <div>
+            <label class="form-label" for="mtt_fw_to">{{ __('Para', 'mailtoticket') }} <span class="text-danger">*</span></label>
+            <input type="text" class="form-control" id="mtt_fw_to" name="fw_to" value="{{ forward_form.to }}" required autocomplete="off"
+                   placeholder="{{ __('nome@empresa.com, outro@dominio.com (qualquer endereço, separe por vírgula)', 'mailtoticket') }}">
+            {% if forward_boxes %}
+               <div class="mt-2 d-flex flex-wrap align-items-center gap-1 small">
+                  <span class="text-muted me-1">{{ __('Caixas cadastradas:', 'mailtoticket') }}</span>
+                  {% for b in forward_boxes %}
+                     <button type="button" class="btn btn-sm btn-outline-secondary mtt-fw-chip py-0" data-email="{{ b.email }}" title="{{ b.email }}"><i class="ti ti-plus me-1"></i>{{ b.name }}</button>
+                  {% endfor %}
+               </div>
+            {% endif %}
+         </div>
+         <div class="row g-3">
+            <div class="col-lg-5">
+               <label class="form-label" for="mtt_fw_cc">Cc</label>
+               <input type="text" class="form-control" id="mtt_fw_cc" name="fw_cc" value="{{ forward_form.cc }}" autocomplete="off" placeholder="{{ __('opcional', 'mailtoticket') }}">
+            </div>
+            <div class="col-lg-7">
+               <label class="form-label" for="mtt_fw_subject">{{ __('Assunto', 'mailtoticket') }}</label>
+               <input type="text" class="form-control" id="mtt_fw_subject" name="fw_subject" value="{{ forward_form.subject }}">
+            </div>
+         </div>
+         <div>
+            <label class="form-label" for="mtt_fw_note">{{ __('Mensagem (opcional)', 'mailtoticket') }}</label>
+            <textarea class="form-control" id="mtt_fw_note" name="fw_note" rows="3" placeholder="{{ __('Escreva um recado que aparece acima do e-mail original.', 'mailtoticket') }}">{{ forward_form.note }}</textarea>
+         </div>
+         <div class="d-flex flex-wrap gap-4">
+            {% if attachments %}
+               <label class="form-check form-switch mb-0">
+                  <input class="form-check-input" type="checkbox" role="switch" name="fw_attachments" value="1" {{ forward_form.attachments ? 'checked' : '' }}>
+                  <span class="form-check-label">{{ __('Incluir anexos', 'mailtoticket') }} ({{ attachments|length }})</span>
+               </label>
+            {% endif %}
+            {% if can_discard and not tickets_id and not discarded %}
+               <label class="form-check form-switch mb-0">
+                  <input class="form-check-input" type="checkbox" role="switch" name="fw_discard" value="1">
+                  <span class="form-check-label">{{ __('Descartar este e-mail depois de encaminhar (não vira chamado)', 'mailtoticket') }}</span>
+               </label>
+            {% endif %}
+         </div>
+      </div>
+      <div class="card-footer d-flex justify-content-end gap-2">
+         <button type="button" id="mtt_fw_cancel" class="btn btn-outline-secondary">{{ __('Cancelar', 'mailtoticket') }}</button>
+         <button type="submit" class="btn btn-primary"><i class="ti ti-send me-1"></i>{{ __('Enviar', 'mailtoticket') }}</button>
+      </div>
+   </form>
+   {{ forward_js|raw }}
+{% endif %}
+
+{{ attachments_js|raw }}
 
 {# ================= Ação sobre o e-mail ================= #}
 {% if tickets_id %}
@@ -48,6 +254,7 @@
    </div>
 
 {% elseif discarded %}
+   {% set purge_confirm = __('Excluir DEFINITIVAMENTE do servidor de e-mail? Esta ação não pode ser desfeita.', 'mailtoticket') %}
    <form method="post" action="{{ base }}/discard.php" class="alert alert-secondary d-flex align-items-center gap-3 mt-3 mb-0">
       <input type="hidden" name="_glpi_csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="mailbox" value="{{ mailbox_id }}">
@@ -57,6 +264,8 @@
       <div class="flex-grow-1"><strong>{{ __('Este e-mail foi descartado.', 'mailtoticket') }}</strong>
          <div class="small">{{ __('Restaure-o para poder abrir um chamado ou acompanhamento.', 'mailtoticket') }}</div></div>
       {% if can_discard %}<button type="submit" name="action" value="restore" class="btn btn-outline-primary"><i class="ti ti-arrow-back-up me-1"></i>{{ __('Restaurar', 'mailtoticket') }}</button>{% endif %}
+      {% if can_purge %}<button type="submit" formaction="{{ base }}/purge.php" name="action" value="purge" class="btn btn-danger"
+         onclick="return confirm('{{ purge_confirm|e('js') }}');"><i class="ti ti-flame me-1"></i>{{ __('Excluir definitivamente', 'mailtoticket') }}</button>{% endif %}
    </form>
 
 {% elseif can_create %}
@@ -153,6 +362,14 @@
                      <span class="form-check-label">{{ __('Usar como requerente', 'mailtoticket') }}</span>
                   </label>
                </div>
+               {# Remetente sem usuário no GLPI + "Usar como requerente" desmarcado: escolher um usuário existente #}
+               {% if requester_html %}
+                  <div id="mtt_requester_picker" class="mt-2" style="display:none; max-width:360px">
+                     <label class="form-label small mb-1"><i class="ti ti-user-search me-1"></i>{{ __('Requerente do chamado', 'mailtoticket') }}</label>
+                     {{ requester_html|raw }}
+                     <div class="text-muted mt-1" style="font-size:.75rem">{{ __('Pesquise um usuário do GLPI. Em branco = chamado sem requerente.', 'mailtoticket') }}</div>
+                  </div>
+               {% endif %}
             </div>
          </div>
 

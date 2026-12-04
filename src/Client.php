@@ -21,70 +21,18 @@ use Toolbox;
  */
 final class Client
 {
-    private const CHUNK      = 50;  // cabeçalhos por requisição IMAP
-    private const SCAN_LIMIT = 500; // máximo de e-mails varridos por tela
-    private const CACHE_TTL  = 60;  // segundos: lista de cabeçalhos em cache (o estado chamado/descartado é sempre lido do banco)
     private ?AbstractStorage $storage = null;
     /** @var int[] */
     private array $unseen_to_restore = [];
-    private int $box_total = 0;
 
     public function __construct(private readonly Mailbox $mailbox)
     {
     }
 
-    private static function cache(): ?\Psr\SimpleCache\CacheInterface
-    {
-        global $GLPI_CACHE;
-
-        return $GLPI_CACHE instanceof \Psr\SimpleCache\CacheInterface ? $GLPI_CACHE : null;
-    }
-
-    private static function cacheVersion(int $mailbox_id): string
-    {
-        try {
-            return (string) (self::cache()?->get('mailtoticket_ver_' . $mailbox_id) ?? '0');
-        } catch (Throwable) {
-            return '0';
-        }
-    }
-
-    /** Invalida a lista em cache desta caixa (botão Atualizar, edição da caixa). */
+    /** Pede nova sincronização do índice desta caixa na próxima abertura da lista. */
     public static function bustCache(int $mailbox_id): void
     {
-        try {
-            self::cache()?->set('mailtoticket_ver_' . $mailbox_id, (string) microtime(true), 86400 * 30);
-        } catch (Throwable) {
-            // sem cache: nada a invalidar
-        }
-    }
-
-    private function cacheKey(string $kind, array $parts): string
-    {
-        $id = (int) $this->mailbox->getID();
-        return 'mailtoticket_' . $kind . '_' . $id . '_' . md5(self::cacheVersion($id) . '|' . json_encode($parts));
-    }
-
-    /** @return mixed valor em cache, ou o resultado de $load() (que é gravado) */
-    private function remember(string $kind, array $parts, callable $load): mixed
-    {
-        $cache = self::cache();
-        $key   = $this->cacheKey($kind, $parts);
-        try {
-            $hit = $cache?->get($key);
-            if (is_array($hit)) {
-                return $hit;
-            }
-        } catch (Throwable) {
-            $cache = null;
-        }
-        $value = $load();
-        try {
-            $cache?->set($key, $value, self::CACHE_TTL);
-        } catch (Throwable) {
-            // cache indisponível: segue sem
-        }
-        return $value;
+        MailIndex::invalidate($mailbox_id);
     }
 
     public function storage(): AbstractStorage
@@ -186,55 +134,38 @@ final class Client
     }
 
     /**
-     * Números de sequência (mais novos primeiro) que atendem aos filtros do servidor.
-     * Em IMAP a busca (texto, datas, não lidos) roda no servidor; se falhar ou em POP,
-     * devolve todos e pede filtragem local.
+     * Lista leve (seq => uid e lido) de TODA a caixa: poucas consultas IMAP, sem baixar cabeçalhos.
      *
-     * @param array{q?:string,since?:string,until?:string,unseen?:bool} $f
-     * @return array{0:int[],1:bool} [ids, filtrar_localmente]
+     * @return array<int,array{uid:string,seen:bool}>
      */
-    private function matchingIds(array $f): array
+    public function serverIndex(): array
     {
-        $total    = $this->storage()->countMessages();
-        $this->box_total = $total;
-        $has_filt = ($f['q'] ?? '') !== '' || ($f['since'] ?? '') !== '' || ($f['until'] ?? '') !== '' || !empty($f['unseen']);
-        $all      = $total > 0 ? range($total, 1) : [];
-
-        if (!$has_filt) {
-            return [$all, false];
+        $storage = $this->storage();
+        $total   = $storage->countMessages();
+        $out     = [];
+        if ($total === 0) {
+            return $out;
         }
         $proto = $this->imapProtocol();
-        if ($proto === null) {
-            return [$all, true];
+        if ($proto !== null) {
+            for ($from = 1; $from <= $total; $from += 5000) {
+                $to   = min($total, $from + 4999);
+                $data = $proto->fetch(['UID', 'FLAGS'], $from, $to);
+                if ($from === $to && isset($data['UID'])) { // com 1 só mensagem a resposta vem sem a chave do número
+                    $data = [$from => $data];
+                }
+                foreach ($data as $n => $d) {
+                    if (is_array($d) && isset($d['UID'])) {
+                        $out[(int) $n] = ['uid' => (string) $d['UID'], 'seen' => in_array('\\Seen', (array) ($d['FLAGS'] ?? []), true)];
+                    }
+                }
+            }
+            return $out;
         }
-
-        // O texto é filtrado localmente (trecho do assunto/remetente, sem acento nem maiúscula):
-        // o SEARCH do servidor só acha palavras inteiras em vários provedores (Gmail, Office 365).
-        $local = trim((string) ($f['q'] ?? '')) !== '';
-        try {
-            $c = [];
-            if (!empty($f['since']) && ($t = strtotime($f['since'])) !== false) {
-                array_push($c, 'SINCE', gmdate('j-M-Y', $t));
-            }
-            if (!empty($f['until']) && ($t = strtotime($f['until'])) !== false) {
-                array_push($c, 'BEFORE', gmdate('j-M-Y', $t + 86400));
-            }
-            if (!empty($f['unseen'])) {
-                $c[] = 'UNSEEN';
-            }
-            if ($c === []) {
-                return [$all, $local];
-            }
-            $res = $proto->search($c);
-            if (!is_array($res)) {
-                throw new RuntimeException('Busca recusada pelo servidor'); // cai no filtro local
-            }
-            $ids = array_map('intval', $res);
-            rsort($ids);
-            return [$ids, $local];
-        } catch (Throwable) {
-            return [$all, true];
+        foreach ($storage->getUniqueId() as $n => $uid) { // POP3: não há "lido" no servidor
+            $out[(int) $n] = ['uid' => (string) $uid, 'seen' => false];
         }
+        return $out;
     }
 
     /**
@@ -243,7 +174,7 @@ final class Client
      * @param int[] $seqs
      * @return array<int,array<string,mixed>> seq => item
      */
-    private function fetchBatch(array $seqs): array
+    public function fetchBatch(array $seqs): array
     {
         $out   = [];
         $proto = $this->imapProtocol();
@@ -290,96 +221,6 @@ final class Client
         ];
     }
 
-    /** Minúsculas e sem acentos, para comparar textos. */
-    private static function fold(string $text): string
-    {
-        $text = trim($text);
-        if (function_exists('transliterator_transliterate')) {
-            $t = transliterator_transliterate('NFD; [:Nonspacing Mark:] Remove; NFC; Lower()', $text);
-            if (is_string($t)) {
-                return $t;
-            }
-        }
-        return mb_strtolower($text);
-    }
-
-    private function matchesLocal(array $it, array $f): bool
-    {
-        $q = self::fold((string) ($f['q'] ?? ''));
-        if ($q !== '' && !str_contains(self::fold($it['subject'] . ' ' . $it['from']), $q)) {
-            return false;
-        }
-        if (!empty($f['unseen']) && !$it['unseen']) {
-            return false;
-        }
-        if (!empty($f['since']) && $it['date'] !== null && $it['date'] < strtotime($f['since'])) {
-            return false;
-        }
-        if (!empty($f['until']) && $it['date'] !== null && $it['date'] >= strtotime($f['until']) + 86400) {
-            return false;
-        }
-        return true;
-    }
-
-    /**
-     * Lista os e-mails (mais novos primeiro) já aplicando filtros e o status
-     * (pending = sem chamado, linked = com chamado, discarded = descartados, all). Varre em lotes e para
-     * quando completa a página ou ao atingir o limite de varredura.
-     *
-     * @param array{q?:string,since?:string,until?:string,unseen?:bool} $f
-     * @return array{items:array<int,array<string,mixed>>,total:int,next:?int,box_total:int}
-     */
-    public function scan(array $f, string $status, int $start, int $per_page): array
-    {
-        [$ids, $local, $this->box_total] = $this->remember('ids', [$f], fn () => [...$this->matchingIds($f), $this->box_total]);
-        $total   = count($ids);
-        $mb_id   = (int) $this->mailbox->getID();
-        $items   = [];
-        $pos     = max(0, $start);
-        $scanned = 0;
-        $next    = null;
-
-        while ($pos < $total && $scanned < self::SCAN_LIMIT) {
-            $chunk = array_slice($ids, $pos, self::CHUNK);
-            $batch = $this->remember('hdr', [$f, $chunk], fn () => $this->fetchBatch($chunk));
-            $states = MailTicket::getStates($mb_id, array_column($batch, 'key'));
-
-            foreach ($chunk as $i => $seq) {
-                if (!isset($batch[$seq])) {
-                    continue;
-                }
-                $it = $batch[$seq];
-                if ($local && !$this->matchesLocal($it, $f)) {
-                    continue;
-                }
-                $st               = $states[$it['key']] ?? null;
-                $it['followup']   = $st !== null && $st['status'] === MailTicket::STATUS_FOLLOWUP;
-                $it['tickets_id'] = ($st !== null && in_array($st['status'], [MailTicket::STATUS_TICKET, MailTicket::STATUS_FOLLOWUP], true)) ? $st['tickets_id'] : null;
-                $it['discarded']  = $st !== null && $st['status'] === MailTicket::STATUS_DISCARDED;
-                $it_state         = $it['tickets_id'] !== null ? 'linked' : ($it['discarded'] ? 'discarded' : 'pending');
-                if ($status !== 'all' && $status !== $it_state) {
-                    continue;
-                }
-                $items[] = $it;
-                if (count($items) >= $per_page) {
-                    $next = $pos + $i + 1;
-                    break 2;
-                }
-            }
-            $pos     += count($chunk);
-            $scanned += count($chunk);
-        }
-
-        if ($next === null && $pos < $total) {
-            $next = $pos; // limite de varredura: há mais para continuar
-        }
-        if ($next !== null && $next >= $total) {
-            $next = null;
-        }
-
-        return ['items' => $items, 'total' => $total, 'next' => $next, 'box_total' => $this->box_total];
-    }
-
     /** Desfaz o "lido" causado pela leitura dos e-mails abertos nesta requisição. */
     public function restoreUnseen(): void
     {
@@ -404,6 +245,11 @@ final class Client
         // intacta (ex.: coletor nativo "só não lidos"), restoreUnseen() devolve o estado.
         if ($this->imapProtocol() !== null && !$msg->hasFlag(Storage::FLAG_SEEN)) {
             $this->unseen_to_restore[] = $num;
+        }
+
+        // O core do GLPI quebra ao montar o chamado se o e-mail não tem o cabeçalho Date
+        if (!$msg->getHeaders()->has('date')) {
+            $msg->getHeaders()->addHeaderLine('Date', date(DATE_RFC2822));
         }
 
         return $msg;
@@ -493,6 +339,38 @@ final class Client
     }
 
     /** @return string "Nome <email>" */
+    /**
+     * "Nome <email>" -> nome, e-mail, iniciais e cor (matiz estável por remetente) para o avatar.
+     *
+     * @return array{name:string,email:string,initials:string,hue:int}
+     */
+    public static function sender(string $from): array
+    {
+        $email = '';
+        if (preg_match('/<([^<>]+)>/', $from, $m)) {
+            $email = trim($m[1]);
+            $name  = trim(trim(substr($from, 0, strpos($from, '<'))), " \t\"'");
+        } else {
+            $name = trim($from);
+            if (str_contains($name, '@')) {
+                $email = $name;
+                $name  = '';
+            }
+        }
+        $label = $name !== '' ? $name : $email;
+        $words = preg_split('/[\s._@-]+/u', $label, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $ini   = '';
+        foreach (array_slice($words, 0, 2) as $w) {
+            $ini .= mb_strtoupper(mb_substr($w, 0, 1));
+        }
+        return [
+            'name'     => $name !== '' ? $name : $email,
+            'email'    => $email,
+            'initials' => $ini !== '' ? $ini : '?',
+            'hue'      => crc32(mb_strtolower($email !== '' ? $email : $label)) % 360,
+        ];
+    }
+
     public static function from(Message $msg): string
     {
         return self::addresses($msg, 'from');
@@ -525,6 +403,179 @@ final class Client
         } catch (Throwable) {
             return null;
         }
+    }
+
+    /** Extensões -> tipo, para quando o e-mail declara application/octet-stream. */
+    private const EXT_MIME = [
+        'pdf' => 'application/pdf', 'png' => 'image/png', 'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg',
+        'gif' => 'image/gif', 'webp' => 'image/webp', 'bmp' => 'image/bmp', 'txt' => 'text/plain', 'csv' => 'text/plain',
+        'log' => 'text/plain',
+    ];
+
+    /** Tipos exibidos na tela (nunca HTML/SVG: poderiam executar script). */
+    private const PREVIEW_MIME = [
+        'image/png' => 'image', 'image/jpeg' => 'image', 'image/gif' => 'image', 'image/webp' => 'image', 'image/bmp' => 'image',
+        'application/pdf' => 'pdf', 'text/plain' => 'text', 'text/csv' => 'text',
+    ];
+
+    /** 'image' | 'pdf' | 'text' | null (sem pré-visualização) */
+    public static function previewKind(string $mime): ?string
+    {
+        return self::PREVIEW_MIME[strtolower(trim($mime))] ?? null;
+    }
+
+    /**
+     * Partes de anexo (com nome de arquivo), na ordem em que aparecem; idx é a posição nesta lista.
+     *
+     * @return array<int,array{idx:int,name:string,mime:string,kind:?string,size:int,part:object}>
+     */
+    private static function attachmentParts(Message $msg): array
+    {
+        $out = [];
+        try {
+            if (!$msg->isMultipart()) {
+                return [];
+            }
+            foreach (new RecursiveIteratorIterator($msg) as $part) {
+                try {
+                    $disp = $part->getHeader('content-disposition');
+                    $name = method_exists($disp, 'getParameter') ? $disp->getParameter('filename') : null;
+                } catch (Throwable) {
+                    continue; // parte sem content-disposition
+                }
+                if (!$name) {
+                    continue;
+                }
+                $name = (string) $name;
+                if (str_starts_with($name, '=?')) {
+                    $name = mb_decode_mimeheader($name);
+                }
+                $mime = '';
+                try {
+                    $mime = strtolower((string) $part->getHeader('content-type')->getType());
+                } catch (Throwable) {
+                }
+                $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+                if (($mime === '' || $mime === 'application/octet-stream') && isset(self::EXT_MIME[$ext])) {
+                    $mime = self::EXT_MIME[$ext];
+                }
+                $enc = '';
+                try {
+                    $enc = strtolower(trim((string) $part->getHeader('content-transfer-encoding')->getFieldValue()));
+                } catch (Throwable) {
+                }
+                $raw  = 0;
+                try {
+                    $raw = strlen((string) $part->getContent());
+                } catch (Throwable) {
+                }
+                $out[] = [
+                    'idx'  => count($out),
+                    'name' => $name,
+                    'mime' => $mime ?: 'application/octet-stream',
+                    'kind' => self::previewKind($mime),
+                    'size' => $enc === 'base64' ? (int) ($raw * 3 / 4) : $raw,
+                    'part' => $part,
+                ];
+            }
+        } catch (Throwable) {
+        }
+        return $out;
+    }
+
+    /** @return array<int,array{idx:int,name:string,mime:string,kind:?string,size:int}> */
+    public static function attachments(Message $msg): array
+    {
+        return array_map(static function (array $a): array {
+            unset($a['part']);
+            return $a;
+        }, self::attachmentParts($msg));
+    }
+
+    /**
+     * Conteúdo (decodificado) de um anexo.
+     *
+     * @return array{name:string,mime:string,data:string}|null
+     */
+    public static function attachmentContent(Message $msg, int $idx): ?array
+    {
+        $a = self::attachmentParts($msg)[$idx] ?? null;
+        if ($a === null) {
+            return null;
+        }
+        $part = $a['part'];
+        $data = (string) $part->getContent();
+        $enc  = '';
+        try {
+            $enc = strtolower(trim((string) $part->getHeader('content-transfer-encoding')->getFieldValue()));
+        } catch (Throwable) {
+        }
+        $data = match ($enc) {
+            'base64'           => (string) base64_decode($data),
+            'quoted-printable' => quoted_printable_decode($data),
+            default            => $data,
+        };
+        return ['name' => $a['name'], 'mime' => $a['mime'], 'data' => $data];
+    }
+
+    /**
+     * APAGA e-mails do servidor (irreversível). Localiza pela chave (sha1 do Message-ID), confere de novo
+     * a chave logo antes de marcar cada um como excluído (a numeração muda se a caixa for alterada
+     * por outro cliente) e, em IMAP, expurga no fim.
+     *
+     * @param string[] $keys
+     * @return string[] chaves que existiam no servidor e foram apagadas (as demais já não estavam lá)
+     */
+    public function deleteByKeys(array $keys): array
+    {
+        $want = array_flip($keys);
+        if ($want === []) {
+            return [];
+        }
+        $storage = $this->storage();
+        $total   = $storage->countMessages();
+
+        // 1) Localiza (do mais novo para o mais antigo, em lotes de cabeçalhos)
+        $found = []; // seq => key
+        for ($hi = $total; $hi >= 1; $hi -= 200) {
+            $seqs = range($hi, max(1, $hi - 199));
+            foreach ($this->fetchBatch($seqs) as $n => $it) {
+                if (isset($want[$it['key']])) {
+                    $found[$n] = $it['key'];
+                }
+            }
+        }
+        if ($found === []) {
+            return [];
+        }
+        krsort($found); // do maior número para o menor
+
+        // 2) Marca como excluído (confirmando a chave) e expurga
+        $proto   = $this->imapProtocol();
+        $deleted = [];
+        foreach ($found as $n => $key) {
+            $now = $this->fetchBatch([$n])[$n]['key'] ?? null;
+            if ($now !== $key) {
+                continue; // a caixa mudou desde a busca: não arrisca apagar outro e-mail
+            }
+            if ($proto !== null) {
+                if (!$proto->store(['\\Deleted'], $n, null, '+')) {
+                    throw new RuntimeException(__('O servidor recusou marcar o e-mail como excluído.', 'mailtoticket'));
+                }
+            } else {
+                $storage->removeMessage($n); // POP3: efetivado ao fechar a conexão
+            }
+            $deleted[$key] = true;
+        }
+        if ($proto !== null && $deleted !== []) {
+            if (!$proto->expunge()) {
+                throw new RuntimeException(__('E-mails marcados como excluídos, mas o servidor não confirmou o expurgo.', 'mailtoticket'));
+            }
+        }
+        MailIndex::forgetKeys((int) $this->mailbox->getID(), array_keys($deleted));
+        self::bustCache((int) $this->mailbox->getID());
+
+        return array_keys($deleted);
     }
 
     /** @return string[] nomes dos anexos */

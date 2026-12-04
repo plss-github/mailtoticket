@@ -1,5 +1,7 @@
 <?php
 
+use GlpiPlugin\Mailtoticket\MailIndex;
+use GlpiPlugin\Mailtoticket\Purge;
 use GlpiPlugin\Mailtoticket\Rights;
 
 function plugin_mailtoticket_install()
@@ -70,6 +72,51 @@ function plugin_mailtoticket_install()
         $migration->addKey($table, 'status');
     }
 
+    // --- Encaminhamentos (e-mail encaminhado a outros endereços) ----------
+    $table = 'glpi_plugin_mailtoticket_forwards';
+    if (!$DB->tableExists($table)) {
+        $DB->doQuery("CREATE TABLE `$table` (
+            `id` int {$sign} NOT NULL AUTO_INCREMENT,
+            `plugin_mailtoticket_mailboxes_id` int {$sign} NOT NULL DEFAULT '0',
+            `message_key` char(40) NOT NULL,
+            `kind` tinyint NOT NULL DEFAULT '0',
+            `recipients` text,
+            `cc` text,
+            `subject` varchar(255) DEFAULT NULL,
+            `with_attachments` tinyint NOT NULL DEFAULT '0',
+            `users_id` int {$sign} NOT NULL DEFAULT '0',
+            `date_creation` timestamp NULL DEFAULT NULL,
+            PRIMARY KEY (`id`),
+            KEY `mailbox_message` (`plugin_mailtoticket_mailboxes_id`, `message_key`),
+            KEY `users_id` (`users_id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET={$charset} COLLATE={$collation} ROW_FORMAT=DYNAMIC");
+    }
+    if (!$DB->fieldExists($table, 'kind')) {
+        $migration->addField($table, 'kind', 'tinyint', ['value' => 0, 'after' => 'message_key']); // 0 = encaminhado, 1 = respondido
+    }
+
+    // --- Índice (espelho descartável) dos cabeçalhos das caixas ------------
+    $table = 'glpi_plugin_mailtoticket_index';
+    if (!$DB->tableExists($table)) {
+        $DB->doQuery("CREATE TABLE `$table` (
+            `id` int {$sign} NOT NULL AUTO_INCREMENT,
+            `plugin_mailtoticket_mailboxes_id` int {$sign} NOT NULL DEFAULT '0',
+            `uid` varchar(190) NOT NULL,
+            `uid_num` bigint {$sign} NOT NULL DEFAULT '0',
+            `message_key` char(40) NOT NULL,
+            `subject` varchar(255) DEFAULT NULL,
+            `from_text` varchar(255) DEFAULT NULL,
+            `date_mail` int DEFAULT NULL,
+            `seen` tinyint NOT NULL DEFAULT '0',
+            `preview` varchar(200) DEFAULT NULL,
+            PRIMARY KEY (`id`),
+            UNIQUE KEY `mailbox_uid` (`plugin_mailtoticket_mailboxes_id`, `uid`),
+            KEY `mailbox_order` (`plugin_mailtoticket_mailboxes_id`, `uid_num`),
+            KEY `mailbox_date` (`plugin_mailtoticket_mailboxes_id`, `date_mail`),
+            KEY `mailbox_key` (`plugin_mailtoticket_mailboxes_id`, `message_key`)
+        ) ENGINE=InnoDB DEFAULT CHARSET={$charset} COLLATE={$collation} ROW_FORMAT=DYNAMIC");
+    }
+
     // --- Configuração por entidade (-2 = herdar da entidade pai) ----------
     $table = 'glpi_plugin_mailtoticket_configs';
     if (!$DB->tableExists($table)) {
@@ -105,6 +152,24 @@ function plugin_mailtoticket_install()
 
     $migration->executeMigration();
 
+    // Expurgo automático: dias após o descarte para apagar o e-mail do servidor (0 = nunca; -2 = herdar)
+    if (!$DB->fieldExists('glpi_plugin_mailtoticket_configs', 'purge_days')) {
+        $DB->doQuery("ALTER TABLE `glpi_plugin_mailtoticket_configs` ADD `purge_days` int NOT NULL DEFAULT '-2'");
+        $DB->doQuery("UPDATE `glpi_plugin_mailtoticket_configs` SET `purge_days` = 0 WHERE `entities_id` = 0");
+    }
+    // Ação automática (Configurar > Ações automáticas)
+    CronTask::register(Purge::class, 'PurgeDiscarded', DAY_TIMESTAMP, [
+        'comment' => __('Apaga do servidor os e-mails descartados há mais dias que o configurado', 'mailtoticket'),
+        'mode'    => CronTask::MODE_EXTERNAL,
+        'state'   => CronTask::STATE_WAITING,
+    ]);
+
+    CronTask::register(MailIndex::class, 'SyncIndex', 5 * MINUTE_TIMESTAMP, [
+        'comment' => __('Mantém o índice de e-mails das caixas atualizado (lista, filtros e contadores)', 'mailtoticket'),
+        'mode'    => CronTask::MODE_EXTERNAL,
+        'state'   => CronTask::STATE_WAITING,
+    ]);
+
     // Assunto normalizado do e-mail (reconhecer novas mensagens da mesma conversa/assunto)
     if (!$DB->fieldExists('glpi_plugin_mailtoticket_tickets', 'subject_key')) {
         $DB->doQuery("ALTER TABLE `glpi_plugin_mailtoticket_tickets` ADD `subject_key` char(40) DEFAULT NULL AFTER `message_key`, ADD KEY `subject_key` (`subject_key`)");
@@ -134,6 +199,14 @@ function plugin_mailtoticket_install()
     // --- Permissão própria ------------------------------------------------
     if (countElementsInTable('glpi_profilerights', ['name' => Rights::NAME]) === 0) {
         ProfileRight::addProfileRights([Rights::NAME]);
+    }
+    // Direito "excluir definitivamente" (novo): concedido uma única vez a quem já gerencia o plugin
+    if (countElementsInTable('glpi_profilerights', ['name' => Rights::NAME, ['RAW' => ['`rights` & ' . PURGE => ['>', 0]]]]) === 0) {
+        foreach ($DB->request(['FROM' => 'glpi_profilerights', 'WHERE' => ['name' => Rights::NAME]]) as $row) {
+            if (((int) $row['rights'] & UPDATE) !== 0) {
+                $DB->update('glpi_profilerights', ['rights' => ((int) $row['rights']) | PURGE], ['id' => $row['id']]);
+            }
+        }
     }
     // Primeira instalação: quem já administra a configuração do GLPI recebe todos os direitos
     $all = READ | UPDATE | CREATE | DELETE;
@@ -168,6 +241,8 @@ function plugin_mailtoticket_uninstall()
 
     foreach (
         [
+            'glpi_plugin_mailtoticket_index',
+            'glpi_plugin_mailtoticket_forwards',
             'glpi_plugin_mailtoticket_tickets',
             'glpi_plugin_mailtoticket_configs',
             'glpi_plugin_mailtoticket_mailboxes',
@@ -178,6 +253,7 @@ function plugin_mailtoticket_uninstall()
         }
     }
 
+    CronTask::unregister('mailtoticket');
     ProfileRight::deleteProfileRights([Rights::NAME]);
     $DB->delete('glpi_configs', ['context' => 'plugin:mailtoticket']);
 

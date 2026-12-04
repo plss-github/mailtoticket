@@ -150,7 +150,7 @@ class Mailbox extends CommonDBTM
 
     public function cleanDBonPurge()
     {
-        $this->deleteChildrenAndRelationsFromDb([MailTicket::class]);
+        $this->deleteChildrenAndRelationsFromDb([MailTicket::class, Forward::class, MailIndex::class]);
     }
 
     /** Protocolos de servidor disponíveis (imap, pop e os de plugins, ex.: imap-oauth-N do OAuth IMAP). */

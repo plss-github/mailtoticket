@@ -259,7 +259,7 @@ final class TicketCreator
     }
 
     /**
-     * @param array{title?:string,itilcategories_id?:int,use_requester?:bool} $options
+     * @param array{title?:string,itilcategories_id?:int,use_requester?:bool,requester_id?:int} $options
      */
     public static function create(Mailbox $mailbox, Client $client, string $uid, Message $message, array $options = []): int
     {
@@ -324,6 +324,17 @@ final class TicketCreator
                 $tkt['_users_id_requester_notif']
             );
             $tkt['users_id'] = (int) \Session::getLoginUserID();
+
+            // Requerente escolhido manualmente (usuário existente do GLPI)
+            $picked = (int) ($options['requester_id'] ?? 0);
+            if ($picked > 0) {
+                $user = new \User();
+                if (!$user->getFromDB($picked) || (int) $user->fields['is_deleted'] === 1) {
+                    throw new RuntimeException(__('O usuário escolhido como requerente não existe.', 'mailtoticket'));
+                }
+                $tkt['_users_id_requester']       = $picked;
+                $tkt['_users_id_requester_notif'] = ['use_notification' => [1], 'alternative_email' => ['']];
+            }
         }
 
         // Preferências de notificação do autor (igual ao coletor)

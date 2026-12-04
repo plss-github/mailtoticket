@@ -16,9 +16,9 @@ final class Configuration
 {
     public const INHERIT = -2;
 
-    public const FIELDS = ['per_page', 'tickettype', 'urgency', 'itilcategories_id'];
+    public const FIELDS = ['per_page', 'tickettype', 'urgency', 'itilcategories_id', 'purge_days'];
 
-    private const DEFAULTS = ['per_page' => 25, 'tickettype' => 0, 'urgency' => 0, 'itilcategories_id' => 0];
+    private const DEFAULTS = ['per_page' => 25, 'tickettype' => 0, 'urgency' => 0, 'itilcategories_id' => 0, 'purge_days' => 0];
 
     public static function getTable(): string
     {
@@ -41,7 +41,7 @@ final class Configuration
     /**
      * Valores efetivos para a entidade (sobe pela árvore até achar valor próprio).
      *
-     * @return array{per_page:int,tickettype:int,urgency:int,itilcategories_id:int}
+     * @return array{per_page:int,tickettype:int,urgency:int,itilcategories_id:int,purge_days:int}
      */
     public static function getForEntity(int $entities_id): array
     {
@@ -92,6 +92,7 @@ final class Configuration
                 'per_page'   => min(100, max(5, $v)),
                 'tickettype' => in_array($v, [Ticket::INCIDENT_TYPE, Ticket::DEMAND_TYPE], true) ? $v : 0,
                 'urgency'    => ($v >= 1 && $v <= 5) ? $v : 0,
+                'purge_days' => min(3650, max(0, $v)),
                 default      => max(0, $v),
             };
         }
@@ -143,6 +144,14 @@ final class Configuration
 
         $row('per_page', htmlescape(__('E-mails por página', 'mailtoticket')), static function ($v) {
             echo Html::input('per_page', ['type' => 'number', 'min' => 5, 'max' => 100, 'value' => $v]);
+        });
+
+        echo '<tr class="tab_bg_1"><th colspan="' . ($is_root ? 2 : 3) . '">'
+            . htmlescape(__('Excluir definitivamente: os e-mails descartados são apagados do servidor de e-mail (irreversível)', 'mailtoticket'))
+            . '</th></tr>';
+        $row('purge_days', htmlescape(__('Expurgar e-mails descartados após (dias)', 'mailtoticket')), static function ($v) {
+            echo Html::input('purge_days', ['type' => 'number', 'min' => 0, 'max' => 3650, 'value' => $v]);
+            echo '<div class="text-muted small mt-1">' . htmlescape(__('0 = nunca expurgar. A contagem começa na data do descarte e roda pela ação automática "PurgeDiscarded" (diária).', 'mailtoticket')) . '</div>';
         });
 
         echo '<tr class="tab_bg_1"><th colspan="' . ($is_root ? 2 : 3) . '">'
